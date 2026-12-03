@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Founder Dashboard — 24x7 AI Company OS</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+        body { background: #090d16; color: #e2e8f0; padding: 16px; }
+        .container { max-width: 1250px; margin: 0 auto; }
+        header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid #1e293b; margin-bottom: 20px; }
+        header h1 { font-size: 1.4rem; color: #38bdf8; }
+        .header-actions { display: flex; gap: 10px; align-items: center; }
+        .live-pill { background: #052e16; color: #4ade80; border: 1px solid #16a34a; padding: 5px 12px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; }
+        button { background: #0284c7; color: #fff; border: none; padding: 9px 16px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 0.88rem; }
+        button:hover { background: #0369a1; }
+        .btn-outline { background: #1e293b; border: 1px solid #475569; }
+        .btn-green { background: #16a34a; }
+        .btn-red { background: #dc2626; }
+        .btn-sm { padding: 5px 10px; font-size: 0.78rem; }
+
+        .panel { background: #111827; border: 1px solid #1f2937; border-radius: 12px; padding: 16px; margin-bottom: 20px; }
+        .panel h2 { font-size: 1.05rem; color: #94a3b8; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; }
+        textarea, input { width: 100%; background: #090d16; color: #f8fafc; border: 1px solid #334155; border-radius: 8px; padding: 10px 12px; font-size: 0.95rem; margin-bottom: 10px; }
+
+        .agents-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+        .agent-card { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 14px; }
+        .agent-card.spawned { border-color: #a855f7; }
+        .agent-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+        .agent-name { font-weight: 700; color: #38bdf8; font-size: 0.98rem; }
+        .agent-card.spawned .agent-name { color: #c084fc; }
+        .tag { font-size: 0.7rem; padding: 2px 8px; border-radius: 99px; font-weight: 700; }
+        .tag-IDLE { background: #334155; color: #cbd5e1; }
+        .tag-RUNNING { background: #78350f; color: #fcd34d; }
+        .tag-DONE { background: #14532d; color: #4ade80; }
+        .tag-PAUSED { background: #7f1d1d; color: #fca5a5; }
+        .agent-role { font-size: 0.82rem; color: #94a3b8; margin-bottom: 8px; }
+        .agent-meta { font-size: 0.75rem; color: #64748b; display: flex; justify-content: space-between; align-items: center; }
+
+        .log-item { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 14px; margin-bottom: 12px; }
+        .log-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid #334155; margin-bottom: 10px; }
+        .log-body { white-space: pre-wrap; font-size: 0.88rem; line-height: 1.55; color: #e2e8f0; max-height: 350px; overflow-y: auto; }
+        .brain-badge { background: #0f172a; color: #38bdf8; border: 1px solid #0284c7; padding: 2px 8px; border-radius: 6px; font-size: 0.72rem; }
+
+        .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.75); align-items: center; justify-content: center; padding: 16px; z-index: 50; }
+        .modal-content { background: #111827; border: 1px solid #334155; border-radius: 12px; padding: 20px; width: 100%; max-width: 480px; }
+        .modal-content h3 { margin-bottom: 12px; color: #38bdf8; }
+        label { display: block; font-size: 0.82rem; color: #94a3b8; margin-bottom: 4px; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <header>
+        <h1>AI Company OS — 24x7 Live Founder Dashboard</h1>
+        <div class="header-actions">
+            <span id="livePill" class="live-pill">Auto-Refresh: 15s</span>
+            <button class="btn-outline" onclick="refreshAll()">Refresh Now</button>
+            <button onclick="openSettings()">Connect Supabase</button>
+        </div>
+    </header>
+
+    <div class="panel">
+        <h2>
+            <span>Active Company Mission (Founder Order)</span>
+            <span id="missionStatus" style="font-size:0.8rem; color:#4ade80;"></span>
+        </h2>
+        <textarea id="missionInput" rows="2" placeholder="Company ka naya mission ya daily target likhein..."></textarea>
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <button onclick="saveNewMission()">Set New Active Mission</button>
+            <span style="font-size:0.82rem; color:#94a3b8; align-self:center;">Agle 2-hour cycle (ya manual GitHub Run) par saare agents isi mission par kaam karenge.</span>
+        </div>
+    </div>
+
+    <div class="panel">
+        <h2>
+            <span>Active AI Workforce (Core + Self-Spawned Agents)</span>
+            <span id="agentCount" style="font-size:0.82rem; color:#38bdf8;">0 Agents</span>
+        </h2>
+        <div id="agentsGrid" class="agents-grid">Connect Supabase to view live agents...</div>
+    </div>
+
+    <div class="panel">
+        <h2>
+            <span>Live Agent Work Logs & Deliverables</span>
+            <button class="btn-outline btn-sm" onclick="exportLogs()">Download Report (.TXT)</button>
+        </h2>
+        <div id="logsList">Connect Supabase to view live work...</div>
+    </div>
+</div>
+
+<div id="settingsModal" class="modal">
+    <div class="modal-content">
+        <h3>Supabase Connection (₹0 Free Cloud)</h3>
+        <p style="font-size:0.82rem; color:#94a3b8; margin-bottom:14px;">Apne Supabase Project Settings -> API se URL aur anon public key yahan daalein.</p>
+        <label>Supabase Project URL</label>
+        <input id="sbUrl" placeholder="https://xxxxx.supabase.co">
+        <label>Supabase Anon Public Key</label>
+        <input id="sbKey" placeholder="eyJhbGciOi...">
+        <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:8px;">
+            <button class="btn-outline" onclick="closeSettings()">Cancel</button>
+            <button class="btn-green" onclick="saveSettings()">Save & Connect</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    let cachedLogs = [];
+
+    function getCreds() {
+        return {
+            url: (localStorage.getItem("SB_URL") || "").replace(/\/$/, ""),
+            key: localStorage.getItem("SB_KEY") || ""
+        };
+    }
+
+    function openSettings() {
+        const c = getCreds();
+        document.getElementById("sbUrl").value = c.url;
+        document.getElementById("sbKey").value = c.key;
+        document.getElementById("settingsModal").style.display = "flex";
+    }
+    function closeSettings() { document.getElementById("settingsModal").style.display = "none"; }
+
+    function saveSettings() {
+        localStorage.setItem("SB_URL", document.getElementById("sbUrl").value.trim());
+        localStorage.setItem("SB_KEY", document.getElementById("sbKey").value.trim());
+        closeSettings();
+        refreshAll();
+    }
+
+    async function sbFetch(path, method = "GET", body = null) {
+        const { url, key } = getCreds();
+        if (!url || !key) throw new Error("Supabase connected nahi hai.");
+        const res = await fetch(`${url}/rest/v1/${path}`, {
+            method,
+            headers: {
+                "apikey": key,
+                "Authorization": `Bearer ${key}`,
+                "Content-Type": "application/json",
+                "Prefer": "return=representation"
+            },
+            body: body ? JSON.stringify(body) : null
+        });
+        if (!res.ok) throw new Error(await res.text());
+        return res.json();
+    }
+
+    function escapeHtml(str) {
+        return String(str || "").replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+    }
+
+    async function refreshAll() {
+        const { url, key } = getCreds();
+        if (!url || !key) {
+            document.getElementById("livePill").textContent = "Not Connected";
+            return;
+        }
+        try {
+            const [missions, agents, logs] = await Promise.all([
+                sbFetch("missions?status=eq.ACTIVE&order=id.desc&limit=1"),
+                sbFetch("agents?order=id.asc"),
+                sbFetch("agent_logs?order=id.desc&limit=30")
+            ]);
+
+            if (missions.length) {
+                if (document.activeElement.id !== "missionInput") {
+                    document.getElementById("missionInput").value = missions[0].title;
+                }
+                document.getElementById("missionStatus").textContent = `Mission #${missions[0].id} ACTIVE`;
+            }
+
+            document.getElementById("agentCount").textContent = `${agents.length} Active Agents`;
+            const grid = document.getElementById("agentsGrid");
+            grid.innerHTML = agents.map(a => `
+                <div class="agent-card ${a.is_core ? '' : 'spawned'}">
+                    <div class="agent-top">
+                        <span class="agent-name">${escapeHtml(a.name)}</span>
+                        <span class="tag tag-${escapeHtml(a.status)}">${escapeHtml(a.status)}</span>
+                    </div>
+                    <div class="agent-role">${escapeHtml(a.role)} ${a.is_core ? '' : '(Auto-Spawned)'}</div>
+                    <div class="agent-meta">
+                        <span>Last: ${a.last_run ? new Date(a.last_run).toLocaleTimeString() : 'Waiting'}</span>
+                        <button class="btn-outline btn-sm" onclick="toggleAgent(${a.id}, '${a.status}')">${a.status === 'PAUSED' ? 'Resume' : 'Pause'}</button>
+                    </div>
+                </div>
+            `).join("");
+
+            cachedLogs = logs;
+            const logsEl = document.getElementById("logsList");
+            if (!logs.length) {
+                logsEl.innerHTML = "<p style='color:#64748b;'>Abhi koi cycle run nahi hua hai. GitHub Actions me 'Run workflow' dabayein.</p>";
+            } else {
+                logsEl.innerHTML = logs.map(l => `
+                    <div class="log-item">
+                        <div class="log-header">
+                            <div>
+                                <strong style="color:#38bdf8;">${escapeHtml(l.agent_name)}</strong>
+                                <span style="color:#94a3b8; font-size:0.8rem;"> • Cycle #${l.cycle_number} • ${new Date(l.created_at).toLocaleString()}</span>
+                                <span class="brain-badge">${escapeHtml(l.brain_used || 'AI')}</span>
+                            </div>
+                            <div style="display:flex; gap:6px; align-items:center;">
+                                <span class="tag tag-${l.approval_status === 'APPROVED' ? 'DONE' : l.approval_status === 'REJECTED' ? 'PAUSED' : 'RUNNING'}">${escapeHtml(l.approval_status)}</span>
+                                <button class="btn-green btn-sm" onclick="setApproval(${l.id}, 'APPROVED')">Approve</button>
+                                <button class="btn-red btn-sm" onclick="setApproval(${l.id}, 'REJECTED')">Reject</button>
+                            </div>
+                        </div>
+                        <div class="log-body">${escapeHtml(l.output)}</div>
+                    </div>
+                `).join("");
+            }
+            document.getElementById("livePill").textContent = "LIVE • Synced " + new Date().toLocaleTimeString();
+        } catch (err) {
+            document.getElementById("livePill").textContent = "Sync Error";
+            console.error(err);
+        }
+    }
+
+    async function saveNewMission() {
+        const title = document.getElementById("missionInput").value.trim();
+        if (!title) return alert("Mission likhein!");
+        await sbFetch("missions?status=eq.ACTIVE", "PATCH", { status: "COMPLETED" });
+        await sbFetch("missions", "POST", { title, status: "ACTIVE" });
+        alert("Naya Mission ACTIVE ho gaya!");
+        refreshAll();
+    }
+
+    async function toggleAgent(id, currentStatus) {
+        const next = currentStatus === "PAUSED" ? "IDLE" : "PAUSED";
+        await sbFetch(`agents?id=eq.${id}`, "PATCH", { status: next });
+        refreshAll();
+    }
+
+    async function setApproval(logId, status) {
+        await sbFetch(`agent_logs?id=eq.${logId}`, "PATCH", { approval_status: status });
+        refreshAll();
+    }
+
+    function exportLogs() {
+        if (!cachedLogs.length) return alert("Koi logs nahi hain.");
+        const txt = cachedLogs.map(l => `=== ${l.agent_name} (Cycle #${l.cycle_number} | ${l.brain_used}) ===\n${l.output}\n`).join("\n\n");
+        const blob = new Blob([txt], { type: "text/plain" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "ai_company_report.txt";
+        a.click();
+    }
+
+    refreshAll();
+    setInterval(refreshAll, 15000);
+</script>
+</body>
+</html>
