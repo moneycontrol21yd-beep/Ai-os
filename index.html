@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Company OS — Live Founder Dashboard</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --border: #e2e8f0;
+      --ink: #0f172a;
+      --muted: #475569;
+      --subtle: #64748b;
+      --primary: #0f172a;
+      --accent: #2563eb;
+      --green: #15803d;
+      --amber: #b45309;
+      --red: #b91c1c;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand { font-size: 16px; font-weight: 700; letter-spacing: -0.02em; white-space: nowrap; }
+    .top-actions { display: flex; align-items: center; gap: 8px; }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 16px 16px 88px; }
+    .grid { display: grid; gap: 16px; }
+    @media (min-width: 960px) {
+      .grid-2 { grid-template-columns: 340px 1fr; align-items: start; }
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+    }
+    h2 { margin: 0 0 8px; font-size: 15px; font-weight: 700; }
+    .meta {
+      font-size: 12px;
+      color: var(--subtle);
+      font-variant-numeric: tabular-nums;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+    .sep { color: #cbd5e1; }
+    input, textarea, select {
+      width: 100%;
+      padding: 11px 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 14px;
+      font-family: inherit;
+      background: #fff;
+      color: var(--ink);
+      min-height: 44px;
+    }
+    textarea { min-height: 78px; resize: vertical; }
+    button {
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      min-height: 44px;
+      padding: 0 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--ink);
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    button.primary {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+    }
+    button.approve { color: var(--green); border-color: #bbf7d0; background: #f0fdf4; }
+    button.reject { color: var(--red); border-color: #fecaca; background: #fef2f2; }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .between { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .agent-item {
+      padding: 12px 0;
+      border-bottom: 1px solid #f1f5f9;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    .agent-item:last-child { border-bottom: none; padding-bottom: 0; }
+    .log-item {
+      padding: 16px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .log-item:last-child { border-bottom: none; padding-bottom: 0; }
+    .log-body {
+      margin: 10px 0 12px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-size: 14px;
+      color: #1e293b;
+      background: #f8fafc;
+      border: 1px solid #f1f5f9;
+      border-radius: 10px;
+      padding: 12px;
+    }
+    .status-active { color: var(--green); font-weight: 600; }
+    .status-paused { color: var(--amber); font-weight: 600; }
+    .status-approved { color: var(--green); font-weight: 600; }
+    .status-rejected { color: var(--red); font-weight: 600; }
+    .status-pending { color: var(--amber); font-weight: 600; }
+    .banner-err {
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      color: var(--red);
+      padding: 12px;
+      border-radius: 10px;
+      font-size: 13px;
+      margin-bottom: 12px;
+    }
+    .hidden { display: none !important; }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .stat-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+    }
+    .stat-val { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .stat-lbl { font-size: 12px; color: var(--subtle); }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">AI Company OS</div>
+    <div class="top-actions">
+      <button id="btnRefresh" type="button">Refresh</button>
+      <button id="btnToggleAuto" type="button">Auto: 15s</button>
+      <button id="btnSettings" type="button">Connect</button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div id="errorBox" class="banner-err hidden"></div>
+
+    <!-- Supabase Connection Panel -->
+    <section id="settingsPanel" class="card hidden" style="margin-bottom: 16px;">
+      <h2>Supabase Connection (Saved Only on Your Phone)</h2>
+      <p class="meta" style="margin: 0 0 12px;">
+        Sirf public anon key enter karein — kabhi bhi service_role secret key yahan mat dalein.
+      </p>
+      <div class="grid" style="gap: 10px;">
+        <div>
+          <label class="meta" for="inpUrl">Supabase Project URL</label>
+          <input id="inpUrl" type="url" placeholder="https://ckjlnbsdsuiihzwkhaki.supabase.co" />
+        </div>
+        <div>
+          <label class="meta" for="inpKey">Supabase Anon Public Key</label>
+          <input id="inpKey" type="password" placeholder="eyJhbGciOi..." />
+        </div>
+        <div class="row">
+          <button id="btnSaveConn" class="primary" type="button">Save & Connect</button>
+          <button id="btnCloseConn" type="button">Close</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Summary Strip -->
+    <div class="stats">
+      <div class="stat-box">
+        <div id="statAgents" class="stat-val">0/10</div>
+        <div class="stat-lbl">Active Agents</div>
+      </div>
+      <div class="stat-box">
+        <div id="statCycle" class="stat-val">#0</div>
+        <div class="stat-lbl">Latest Cycle</div>
+      </div>
+      <div class="stat-box">
+        <div id="statLogs" class="stat-val">0</div>
+        <div class="stat-lbl">Total Logs</div>
+      </div>
+    </div>
+
+    <div class="grid grid-2">
+      <!-- Left Column: Mission + Agents -->
+      <div class="grid">
+        <section class="card">
+          <h2>Active Mission</h2>
+          <p id="activeMissionText" style="margin: 6px 0 12px; font-weight: 600;">Not connected yet.</p>
+          <textarea id="inpMission" placeholder="Aaj ka naya mission likhein (e.g. Launch MVP pricing page and get first 10 paid users)..."></textarea>
+          <div class="row" style="margin-top: 10px;">
+            <button id="btnSetMission" class="primary" type="button" style="flex: 1;">Set New Mission</button>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="between" style="margin-bottom: 6px;">
+            <h2 style="margin: 0;">AI Team Roster</h2>
+            <span id="rosterCount" class="meta">0 / 10</span>
+          </div>
+          <div id="agentsList"></div>
+        </section>
+      </div>
+
+      <!-- Right Column: Live Agent Logs -->
+      <section class="card">
+        <div class="between" style="flex-wrap: wrap; margin-bottom: 12px;">
+          <div>
+            <h2 style="margin: 0;">Live Agent War Room</h2>
+            <div id="lastSyncText" class="meta">Waiting for sync...</div>
+          </div>
+          <div class="row">
+            <button id="btnCopyReport" type="button">Copy Report</button>
+            <button id="btnDownloadReport" type="button">Download .md</button>
+          </div>
+        </div>
+
+        <div class="row" style="margin-bottom: 12px;">
+          <select id="filterAgent" style="flex: 1; min-width: 140px;">
+            <option value="ALL">All Agents</option>
+          </select>
+          <select id="filterStatus" style="flex: 1; min-width: 130px;">
+            <option value="ALL">All Statuses</option>
+            <option value="PENDING">Pending Review</option>
+            <option value="APPROVED">Approved</option>
+            <option value="REJECTED">Rejected</option>
+          </select>
+        </div>
+
+        <div id="logsList"></div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      const DEFAULT_URL = "https://ckjlnbsdsuiihzwkhaki.supabase.co";
+      const KEY_URL = "ai_os_sb_url";
+      const KEY_ANON = "ai_os_sb_anon";
+
+      const state = {
+        url: (localStorage.getItem(KEY_URL) || DEFAULT_URL).replace(/\/+$/, ""),
+        anon: (localStorage.getItem(KEY_ANON) || "").trim(),
+        autoRefresh: true,
+        countdown: 15,
+        missions: [],
+        agents: [],
+        logs: [],
+      };
+
+      const el = (id) => document.getElementById(id);
+
+      function showError(msg) {
+        const box = el("errorBox");
+        if (!msg) {
+          box.classList.add("hidden");
+          box.textContent = "";
+        } else {
+          box.textContent = msg;
+          box.classList.remove("hidden");
+        }
+      }
+
+      function relTime(iso) {
+        if (!iso) return "Never";
+        const d = new Date(iso);
+        if (isNaN(d.getTime())) return "Unknown";
+        const s = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000));
+        if (s < 60) return s + "s ago";
+        if (s < 3600) return Math.floor(s / 60) + "m ago";
+        if (s < 86400) return Math.floor(s / 3600) + "h ago";
+        return Math.floor(s / 86400) + "d ago";
+      }
+
+      async function sbFetch(path, opts) {
+        if (!state.url || !state.anon) {
+          throw new Error("Connect button par tap karke apna Supabase Anon Public Key save karein.");
+        }
+        const headers = Object.assign(
+          {
+            apikey: state.anon,
+            Authorization: "Bearer " + state.anon,
+            "Content-Type": "application/json",
+          },
+          (opts && opts.headers) || {}
+        );
+        const res = await fetch(state.url + "/rest/v1/" + path, Object.assign({}, opts, { headers }));
+        if (!res.ok) {
+          const txt = await res.text();
+          throw new Error("Supabase error (" + res.status + "): " + txt.slice(0, 180));
+        }
+        if (res.status === 204) return [];
+        const body = await res.text();
+        return body ? JSON.parse(body) : [];
+      }
+
+      async function loadAll() {
+        if (!state.anon) {
+          el("settingsPanel").classList.remove("hidden");
+          return;
+        }
+        try {
+          showError("");
+          const [missions, agents, logs] = await Promise.all([
+            sbFetch("missions?select=*&order=created_at.desc&limit=10"),
+            sbFetch("agents?select=*&order=is_core.desc,created_at.asc"),
+            sbFetch("agent_logs?select=*&order=created_at.desc&limit=100"),
+          ]);
+          state.missions = missions;
+          state.agents = agents;
+          state.logs = logs;
+          el("lastSyncText").textContent = "Synced at " + new Date().toLocaleTimeString();
+          render();
+        } catch (err) {
+          showError(err.message || "Failed to load Supabase data.");
+        }
+      }
+
+      function render() {
+        const activeMission = state.missions.find((m) => m.status === "ACTIVE") || state.missions[0];
+        el("activeMissionText").textContent = activeMission ? activeMission.title : "No active mission yet.";
+
+        const activeCount = state.agents.filter((a) => String(a.status).toUpperCase() === "ACTIVE").length;
+        el("statAgents").textContent = activeCount + "/" + state.agents.length;
+        el("rosterCount").textContent = state.agents.length + " / 10";
+
+        const maxCycle = state.logs.reduce((acc, l) => Math.max(acc, Number(l.cycle_number || 0)), 0);
+        el("statCycle").textContent = "#" + maxCycle;
+        el("statLogs").textContent = String(state.logs.length);
+
+        // Render Agents (XSS-safe DOM creation)
+        const agentsBox = el("agentsList");
+        agentsBox.textContent = "";
+        if (state.agents.length === 0) {
+          const p = document.createElement("p");
+          p.className = "meta";
+          p.textContent = "No agents found in Supabase.";
+          agentsBox.appendChild(p);
+        } else {
+          state.agents.forEach((ag) => {
+            const row = document.createElement("div");
+            row.className = "agent-item";
+
+            const info = document.createElement("div");
+            const title = document.createElement("div");
+            title.style.fontWeight = "600";
+            title.style.fontSize = "14px";
+            title.textContent = ag.name || "Agent";
+
+            const meta = document.createElement("div");
+            meta.className = "meta";
+
+            const roleSpan = document.createElement("span");
+            roleSpan.textContent = ag.role || "Role";
+
+            const sep1 = document.createElement("span");
+            sep1.className = "sep";
+            sep1.textContent = "·";
+
+            const stSpan = document.createElement("span");
+            const isActive = String(ag.status).toUpperCase() === "ACTIVE";
+            stSpan.className = isActive ? "status-active" : "status-paused";
+            stSpan.textContent = isActive ? "ACTIVE" : "PAUSED";
+
+            const sep2 = document.createElement("span");
+            sep2.className = "sep";
+            sep2.textContent = "·";
+
+            const runSpan = document.createElement("span");
+            runSpan.textContent = relTime(ag.last_run);
+
+            meta.append(roleSpan, sep1, stSpan, sep2, runSpan);
+            info.append(title, meta);
+
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.textContent = isActive ? "Pause" : "Resume";
+            btn.addEventListener("click", async () => {
+              btn.disabled = true;
+              try {
+                await sbFetch("agents?id=eq." + encodeURIComponent(ag.id), {
+                  method: "PATCH",
+                  body: JSON.stringify({ status: isActive ? "PAUSED" : "ACTIVE" }),
+                });
+                await loadAll();
+              } catch (e) {
+                showError(e.message);
+              } finally {
+                btn.disabled = false;
+              }
+            });
+
+            row.append(info, btn);
+            agentsBox.appendChild(row);
+          });
+        }
+
+        // Update agent filter dropdown cleanly
+        const filterAgent = el("filterAgent");
+        const prevVal = filterAgent.value;
+        const uniqueNames = Array.from(new Set(state.logs.map((l) => l.agent_name).filter(Boolean)));
+        filterAgent.textContent = "";
+        const optAll = document.createElement("option");
+        optAll.value = "ALL";
+        optAll.textContent = "All Agents";
+        filterAgent.appendChild(optAll);
+        uniqueNames.forEach((n) => {
+          const opt = document.createElement("option");
+          opt.value = n;
+          opt.textContent = n;
+          filterAgent.appendChild(opt);
+        });
+        if (uniqueNames.includes(prevVal)) filterAgent.value = prevVal;
+
+        renderLogs();
+      }
+
+      function renderLogs() {
+        const selectedAgent = el("filterAgent").value;
+        const selectedStatus = el("filterStatus").value;
+        const filtered = state.logs.filter((l) => {
+          if (selectedAgent !== "ALL" && l.agent_name !== selectedAgent) return false;
+          if (selectedStatus !== "ALL" && String(l.approval_status || "PENDING") !== selectedStatus) return false;
+          return true;
+        });
+
+        const logsBox = el("logsList");
+        logsBox.textContent = "";
+        if (filtered.length === 0) {
+          const empty = document.createElement("p");
+          empty.className = "meta";
+          empty.textContent = "Abhi koi agent logs match nahi hue. GitHub Actions trigger karne ke baad yahan live updates dikhenge.";
+          logsBox.appendChild(empty);
+          return;
+        }
+
+        filtered.forEach((log) => {
+          const item = document.createElement("article");
+          item.className = "log-item";
+
+          const head = document.createElement("div");
+          head.className = "between";
+          head.style.flexWrap = "wrap";
+
+          const left = document.createElement("div");
+          const name = document.createElement("div");
+          name.style.fontWeight = "700";
+          name.style.fontSize = "14px";
+          name.textContent = "Cycle #" + (log.cycle_number || 0) + " — " + (log.agent_name || "Agent");
+
+          const meta = document.createElement("div");
+          meta.className = "meta";
+
+          const brain = document.createElement("span");
+          brain.className = "mono";
+          brain.textContent = log.brain_used || "Unknown brain";
+
+          const sep1 = document.createElement("span");
+          sep1.className = "sep";
+          sep1.textContent = "·";
+
+          const time = document.createElement("span");
+          time.textContent = relTime(log.created_at);
+
+          const sep2 = document.createElement("span");
+          sep2.className = "sep";
+          sep2.textContent = "·";
+
+          const st = document.createElement("span");
+          const statusVal = String(log.approval_status || "PENDING").toUpperCase();
+          st.className =
+            statusVal === "APPROVED"
+              ? "status-approved"
+              : statusVal === "REJECTED"
+              ? "status-rejected"
+              : "status-pending";
+          st.textContent = statusVal;
+
+          meta.append(brain, sep1, time, sep2, st);
+          left.append(name, meta);
+          head.append(left);
+
+          const body = document.createElement("div");
+          body.className = "log-body";
+          body.textContent = log.output || "";
+
+          const actions = document.createElement("div");
+          actions.className = "row";
+
+          const btnApprove = document.createElement("button");
+          btnApprove.type = "button";
+          btnApprove.className = "approve";
+          btnApprove.textContent = statusVal === "APPROVED" ? "Approved" : "Approve";
+          btnApprove.addEventListener("click", () => setApproval(log.id, "APPROVED"));
+
+          const btnReject = document.createElement("button");
+          btnReject.type = "button";
+          btnReject.className = "reject";
+          btnReject.textContent = statusVal === "REJECTED" ? "Rejected" : "Reject";
+          btnReject.addEventListener("click", () => setApproval(log.id, "REJECTED"));
+
+          actions.append(btnApprove, btnReject);
+          item.append(head, body, actions);
+          logsBox.appendChild(item);
+        });
+      }
+
+      async function setApproval(id, status) {
+        try {
+          await sbFetch("agent_logs?id=eq." + encodeURIComponent(id), {
+            method: "PATCH",
+            body: JSON.stringify({ approval_status: status }),
+          });
+          await loadAll();
+        } catch (e) {
+          showError(e.message);
+        }
+      }
+
+      function buildReportText() {
+        const activeMission = state.missions.find((m) => m.status === "ACTIVE") || state.missions[0];
+        const lines = [
+          "# AI Company OS Report",
+          "Generated: " + new Date().toLocaleString(),
+          "",
+          "## Active Mission",
+          activeMission ? activeMission.title : "None",
+          "",
+          "## Logs",
+        ];
+        state.logs.forEach((l) => {
+          lines.push("---");
+          lines.push("### Cycle #" + l.cycle_number + " — " + l.agent_name + " (" + (l.approval_status || "PENDING") + ")");
+          lines.push("Brain: " + (l.brain_used || "N/A") + " | " + new Date(l.created_at).toLocaleString());
+          lines.push("");
+          lines.push(l.output || "");
+          lines.push("");
+        });
+        return lines.join("\n");
+      }
+
+      // Wire events
+      el("inpUrl").value = state.url;
+      el("inpKey").value = state.anon;
+
+      el("btnSettings").addEventListener("click", () => {
+        el("settingsPanel").classList.toggle("hidden");
+      });
+      el("btnCloseConn").addEventListener("click", () => {
+        el("settingsPanel").classList.add("hidden");
+      });
+      el("btnSaveConn").addEventListener("click", async () => {
+        state.url = el("inpUrl").value.trim().replace(/\/+$/, "");
+        state.anon = el("inpKey").value.trim();
+        localStorage.setItem(KEY_URL, state.url);
+        localStorage.setItem(KEY_ANON, state.anon);
+        el("settingsPanel").classList.add("hidden");
+        await loadAll();
+      });
+      el("btnRefresh").addEventListener("click", () => {
+        state.countdown = 15;
+        loadAll();
+      });
+      el("btnToggleAuto").addEventListener("click", () => {
+        state.autoRefresh = !state.autoRefresh;
+        el("btnToggleAuto").textContent = state.autoRefresh ? "Auto: " + state.countdown + "s" : "Auto: Off";
+      });
+      el("filterAgent").addEventListener("change", renderLogs);
+      el("filterStatus").addEventListener("change", renderLogs);
+
+      el("btnSetMission").addEventListener("click", async () => {
+        const title = el("inpMission").value.trim();
+        if (!title) return;
+        const btn = el("btnSetMission");
+        btn.disabled = true;
+        try {
+          await sbFetch("missions?status=eq.ACTIVE", {
+            method: "PATCH",
+            body: JSON.stringify({ status: "COMPLETED" }),
+          });
+          await sbFetch("missions", {
+            method: "POST",
+            body: JSON.stringify({ title: title, status: "ACTIVE" }),
+          });
+          el("inpMission").value = "";
+          await loadAll();
+        } catch (e) {
+          showError(e.message);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+      el("btnCopyReport").addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(buildReportText());
+          el("btnCopyReport").textContent = "Copied!";
+          setTimeout(() => (el("btnCopyReport").textContent = "Copy Report"), 1800);
+        } catch {
+          showError("Clipboard copy blocked by browser — Download .md button use karein.");
+        }
+      });
+
+      el("btnDownloadReport").addEventListener("click", () => {
+        const blob = new Blob([buildReportText()], { type: "text/markdown;charset=utf-8" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "ai-company-os-report-" + new Date().toISOString().slice(0, 10) + ".md";
+        a.click();
+        URL.revokeObjectURL(a.href);
+      });
+
+      setInterval(() => {
+        if (!state.autoRefresh || !state.anon) return;
+        state.countdown -= 1;
+        if (state.countdown <= 0) {
+          state.countdown = 15;
+          loadAll();
+        }
+        el("btnToggleAuto").textContent = "Auto: " + state.countdown + "s";
+      }, 1000);
+
+      loadAll();
+    })();
+  </script>
+</body>
+</html>
