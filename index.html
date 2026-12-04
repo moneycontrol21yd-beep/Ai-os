@@ -346,7 +346,7 @@
         const activeMission = state.missions.find((m) => m.status === "ACTIVE") || state.missions[0];
         el("activeMissionText").textContent = activeMission ? activeMission.title : "No active mission yet.";
 
-        const activeCount = state.agents.filter((a) => String(a.status).toUpperCase() === "ACTIVE").length;
+        const activeCount = state.agents.filter((a) => String(a.status || "IDLE").toUpperCase() !== "PAUSED").length;
         el("statAgents").textContent = activeCount + "/" + state.agents.length;
         el("rosterCount").textContent = state.agents.length + " / 10";
 
@@ -384,9 +384,10 @@
             sep1.textContent = "·";
 
             const stSpan = document.createElement("span");
-            const isActive = String(ag.status).toUpperCase() === "ACTIVE";
-            stSpan.className = isActive ? "status-active" : "status-paused";
-            stSpan.textContent = isActive ? "ACTIVE" : "PAUSED";
+            const statusUpper = String(ag.status || "IDLE").toUpperCase();
+            const isPaused = statusUpper === "PAUSED";
+            stSpan.className = isPaused ? "status-paused" : "status-active";
+            stSpan.textContent = statusUpper;
 
             const sep2 = document.createElement("span");
             sep2.className = "sep";
@@ -400,13 +401,13 @@
 
             const btn = document.createElement("button");
             btn.type = "button";
-            btn.textContent = isActive ? "Pause" : "Resume";
+            btn.textContent = isPaused ? "Resume" : "Pause";
             btn.addEventListener("click", async () => {
               btn.disabled = true;
               try {
-                await sbFetch("agents?id=eq." + encodeURIComponent(ag.id), {
+                await sbFetch("agents?id=eq." + encodeURIComponent(String(ag.id)), {
                   method: "PATCH",
-                  body: JSON.stringify({ status: isActive ? "PAUSED" : "ACTIVE" }),
+                  body: JSON.stringify({ status: isPaused ? "IDLE" : "PAUSED" }),
                 });
                 await loadAll();
               } catch (e) {
