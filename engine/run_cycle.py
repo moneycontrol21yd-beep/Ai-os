@@ -22,6 +22,7 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
@@ -41,11 +42,10 @@ MANUAL_FOCUS = os.getenv("MANUAL_FOCUS", "").strip()
 
 MAX_TOTAL_AGENTS = 10
 MAX_WORKERS = 4
-HTTP_TIMEOUT = 65
+HTTP_TIMEOUT = 70
 
-GROQ_MODEL = "llama-3.3-70b-versatile"
-GEMINI_MODEL = "gemini-2.5-flash"
-OPENROUTER_MODEL = "meta-llama/llama-3.3-70b-instruct:free"
+_CACHE_LOCK = threading.Lock()
+_DISCOVERED_MODELS: Dict[str, List[str]] = {}
 
 
 def utc_now_iso() -> str:
@@ -103,9 +103,189 @@ class SupabaseClient:
 
 
 # ==========================================
+# SELF-DISCOVERING LIVE MODELS (ZERO HTTP 404)
+# ==========================================
+def _discover_groq_models() -> List[str]:
+    with _CACHE_LOCK:
+        if "groq" in _DISCOVERED_MODELS:
+            return _DISCOVERED_MODELS["groq"]
+
+    fallback = [
+        "llama-3.3-70b-versatile",
+        "llama-3.1-8b-instant",
+        "openai/gpt-oss-120b",
+        "qwen/qwen3-32b",
+    ]
+    if not GROQ_API_KEY:
+        return fallback
+
+    try:
+        resp = requests.get(
+            "https://api.groq.com/openai/v1/models",
+            headers={"Authorization": f"Bearer {GROQ_API_KEY}"},
+            timeout=20,
+        )
+        resp.raise_for_status()
+        raw = resp.json().get("data") or []
+        skip_terms = (
+            "whisper",
+            "tts",
+            "guard",
+            "safeguard",
+            "embed",
+            "moderation",
+            "playai",
+            "orpheus",
+            "audio",
+            "speech",
+            "prompt-guard",
+        )
+        live_ids = [
+            str(m.get("id", ""))
+            for m in raw
+            if m.get("id") and not any(t in str(m.get("id", "")).lower() for t in skip_terms)
+        ]
+
+        def score(mid: str) -> int:
+            low = mid.lower()
+            if "llama-4" in low or "70b" in low or "120b" in low:
+                return 0
+            if "qwen" in low or "kimi" in low or "deepseek" in low:
+                return 1
+            if "llama" in low:
+                return 2
+            return 3
+
+        ranked = sorted(live_ids, key=score)
+        models = ranked[:4] if ranked else fallback
+        if models:
+            log_info(f"Live Groq models discovered: {', '.join(models)}")
+    except Exception as exc:
+        log_info(f"Groq model discovery fallback ({type(exc).__name__})")
+        models = fallback
+
+    with _CACHE_LOCK:
+        _DISCOVERED_MODELS["groq"] = models
+    return models
+
+
+def _discover_gemini_models() -> List[str]:
+    with _CACHE_LOCK:
+        if "gemini" in _DISCOVERED_MODELS:
+            return _DISCOVERED_MODELS["gemini"]
+
+    fallback = [
+        "gemini-2.5-flash",
+        "gemini-flash-latest",
+        "gemini-2.0-flash",
+    ]
+    if not GEMINI_API_KEY:
+        return fallback
+
+    try:
+        resp = requests.get(
+            "https://generativelanguage.googleapis.com/v1beta/models",
+            params={"key": GEMINI_API_KEY},
+            timeout=20,
+        )
+        resp.raise_for_status()
+        raw = resp.json().get("models") or []
+        skip_terms = (
+            "embed",
+            "imagen",
+            "veo",
+            "tts",
+            "audio",
+            "image",
+            "robotics",
+            "aqa",
+            "bisheng",
+            "computer-use",
+            "deep-research",
+        )
+        live_ids: List[str] = []
+        for m in raw:
+            methods = m.get("supportedGenerationMethods") or []
+            name = str(m.get("name", "")).replace("models/", "")
+            low = name.lower()
+            if "generateContent" not in methods:
+                continue
+            if not low.startswith("gemini-"):
+                continue
+            if any(t in low for t in skip_terms):
+                continue
+            live_ids.append(name)
+
+        def score(mid: str) -> Tuple[int, str]:
+            low = mid.lower()
+            if "flash" in low and "lite" not in low and "exp" not in low:
+                return (0, mid)
+            if "flash" in low:
+                return (1, mid)
+            if "pro" in low:
+                return (2, mid)
+            return (3, mid)
+
+        # Prefer newest version numbers inside each tier
+        ranked = sorted(live_ids, key=lambda m: (score(m)[0], -len(m), m), reverse=False)
+        # Put highest numeric gemini versions first among flash models
+        flash_models = sorted(
+            [m for m in live_ids if "flash" in m.lower() and "lite" not in m.lower()],
+            reverse=True,
+        )
+        other_models = [m for m in ranked if m not in flash_models]
+        models = (flash_models + other_models)[:4] or fallback
+        if models:
+            log_info(f"Live Gemini models discovered: {', '.join(models)}")
+    except Exception as exc:
+        log_info(f"Gemini model discovery fallback ({type(exc).__name__})")
+        models = fallback
+
+    with _CACHE_LOCK:
+        _DISCOVERED_MODELS["gemini"] = models
+    return models
+
+
+def _discover_openrouter_models() -> List[str]:
+    with _CACHE_LOCK:
+        if "openrouter" in _DISCOVERED_MODELS:
+            return _DISCOVERED_MODELS["openrouter"]
+
+    models: List[str] = ["openrouter/free"]
+    try:
+        resp = requests.get("https://openrouter.ai/api/v1/models", timeout=20)
+        resp.raise_for_status()
+        raw = resp.json().get("data") or []
+        free_ids = [
+            str(m.get("id", ""))
+            for m in raw
+            if str(m.get("id", "")).endswith(":free")
+            and "vision" not in str(m.get("id", "")).lower()
+            and "-vl" not in str(m.get("id", "")).lower()
+        ]
+        # Prefer strong general instruct free models
+        preferred = [
+            m
+            for m in free_ids
+            if any(k in m.lower() for k in ("gemma", "llama", "qwen", "nemotron", "deepseek"))
+        ]
+        ordered = preferred + [m for m in free_ids if m not in preferred]
+        for mid in ordered[:3]:
+            if mid not in models:
+                models.append(mid)
+        log_info(f"Live OpenRouter free models discovered: {', '.join(models)}")
+    except Exception as exc:
+        log_info(f"OpenRouter model discovery fallback ({type(exc).__name__})")
+
+    with _CACHE_LOCK:
+        _DISCOVERED_MODELS["openrouter"] = models
+    return models
+
+
+# ==========================================
 # BRAIN AUTO-SWITCH (GROQ -> GEMINI -> OPENROUTER)
 # ==========================================
-def _call_groq(system_prompt: str, user_prompt: str) -> str:
+def _call_groq_model(model: str, system_prompt: str, user_prompt: str) -> str:
     if not GROQ_API_KEY:
         raise RuntimeError("GROQ_API_KEY not configured")
     resp = requests.post(
@@ -115,7 +295,7 @@ def _call_groq(system_prompt: str, user_prompt: str) -> str:
             "Content-Type": "application/json",
         },
         json={
-            "model": GROQ_MODEL,
+            "model": model,
             "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt},
@@ -127,16 +307,16 @@ def _call_groq(system_prompt: str, user_prompt: str) -> str:
     )
     resp.raise_for_status()
     data = resp.json()
-    content = data["choices"][0]["message"]["content"].strip()
+    content = (data["choices"][0]["message"].get("content") or "").strip()
     if not content:
         raise RuntimeError("Groq returned empty content")
     return content
 
 
-def _call_gemini(system_prompt: str, user_prompt: str) -> str:
+def _call_gemini_model(model: str, system_prompt: str, user_prompt: str) -> str:
     if not GEMINI_API_KEY:
         raise RuntimeError("GEMINI_API_KEY not configured")
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent"
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     resp = requests.post(
         url,
         params={"key": GEMINI_API_KEY},
@@ -163,7 +343,7 @@ def _call_gemini(system_prompt: str, user_prompt: str) -> str:
     return text
 
 
-def _call_openrouter(system_prompt: str, user_prompt: str) -> str:
+def _call_openrouter_model(model: str, system_prompt: str, user_prompt: str) -> str:
     if not OPENROUTER_API_KEY:
         raise RuntimeError("OPENROUTER_API_KEY not configured")
     resp = requests.post(
@@ -175,7 +355,7 @@ def _call_openrouter(system_prompt: str, user_prompt: str) -> str:
             "X-Title": "AI Company OS",
         },
         json={
-            "model": OPENROUTER_MODEL,
+            "model": model,
             "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt},
@@ -187,36 +367,46 @@ def _call_openrouter(system_prompt: str, user_prompt: str) -> str:
     )
     resp.raise_for_status()
     data = resp.json()
-    content = data["choices"][0]["message"]["content"].strip()
+    content = (data["choices"][0]["message"].get("content") or "").strip()
     if not content:
         raise RuntimeError("OpenRouter returned empty content")
     return content
 
 
 def call_brain_with_fallback(system_prompt: str, user_prompt: str) -> Tuple[str, str]:
-    """Tries Groq -> Gemini -> OpenRouter without crashing if any 1 or 2 keys fail."""
-    providers = [
-        (f"Groq ({GROQ_MODEL})", _call_groq),
-        (f"Gemini ({GEMINI_MODEL})", _call_gemini),
-        (f"OpenRouter ({OPENROUTER_MODEL})", _call_openrouter),
+    """Self-discovering 3-brain auto-switch: Groq -> Gemini -> OpenRouter Free."""
+    provider_groups = [
+        ("Groq", _discover_groq_models(), _call_groq_model),
+        ("Gemini", _discover_gemini_models(), _call_gemini_model),
+        ("OpenRouter", _discover_openrouter_models(), _call_openrouter_model),
     ]
     errors: List[str] = []
 
-    for brain_label, fn in providers:
-        try:
-            output = fn(system_prompt, user_prompt)
-            return output, brain_label
-        except requests.HTTPError as exc:
-            status = exc.response.status_code if exc.response is not None else "HTTP"
-            errors.append(f"{brain_label}: HTTP {status}")
-            log_info(f"Brain fallback triggered ({brain_label} -> HTTP {status})")
-            time.sleep(1)
-        except Exception as exc:
-            errors.append(f"{brain_label}: {type(exc).__name__}")
-            log_info(f"Brain fallback triggered ({brain_label} -> {type(exc).__name__})")
-            time.sleep(1)
+    for provider_name, models, fn in provider_groups:
+        for model in models:
+            label = f"{provider_name} ({model})"
+            try:
+                output = fn(model, system_prompt, user_prompt)
+                return output, label
+            except requests.HTTPError as exc:
+                status = exc.response.status_code if exc.response is not None else "HTTP"
+                snippet = ""
+                if exc.response is not None:
+                    snippet = (exc.response.text or "")[:120].replace("\n", " ")
+                errors.append(f"{label}: HTTP {status}")
+                log_info(f"Brain fallback ({label} -> HTTP {status}: {snippet})")
+                # If key is invalid (401/403), skip remaining models for this provider immediately
+                if status in (401, 403):
+                    break
+                time.sleep(0.8)
+            except Exception as exc:
+                errors.append(f"{label}: {type(exc).__name__}")
+                log_info(f"Brain fallback ({label} -> {type(exc).__name__}: {str(exc)[:100]})")
+                if "not configured" in str(exc).lower():
+                    break
+                time.sleep(0.5)
 
-    raise RuntimeError("All 3 AI brains failed: " + " | ".join(errors))
+    raise RuntimeError("All 3 AI brains failed: " + " | ".join(errors[:8]))
 
 
 # ==========================================
