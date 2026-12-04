@@ -42,7 +42,7 @@ MANUAL_FOCUS = os.getenv("MANUAL_FOCUS", "").strip()
 
 MAX_TOTAL_AGENTS = 10
 MAX_WORKERS = 4
-HTTP_TIMEOUT = 70
+HTTP_TIMEOUT = 95
 
 _CACHE_LOCK = threading.Lock()
 _DISCOVERED_MODELS: Dict[str, List[str]] = {}
@@ -301,7 +301,7 @@ def _call_groq_model(model: str, system_prompt: str, user_prompt: str) -> str:
                 {"role": "user", "content": user_prompt},
             ],
             "temperature": 0.45,
-            "max_tokens": 1400,
+            "max_tokens": 4096,
         },
         timeout=HTTP_TIMEOUT,
     )
@@ -326,7 +326,7 @@ def _call_gemini_model(model: str, system_prompt: str, user_prompt: str) -> str:
             "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
             "generationConfig": {
                 "temperature": 0.45,
-                "maxOutputTokens": 1600,
+                "maxOutputTokens": 4096,
             },
         },
         timeout=HTTP_TIMEOUT,
@@ -361,7 +361,7 @@ def _call_openrouter_model(model: str, system_prompt: str, user_prompt: str) -> 
                 {"role": "user", "content": user_prompt},
             ],
             "temperature": 0.45,
-            "max_tokens": 1400,
+            "max_tokens": 4096,
         },
         timeout=HTTP_TIMEOUT + 15,
     )
@@ -464,7 +464,7 @@ def strip_spawn_blocks(text: str) -> str:
 # ==========================================
 # MEMORY & CONTEXT BUILDERS
 # ==========================================
-def format_recent_memory(logs: List[Dict[str, Any]], max_chars_per_log: int = 550) -> str:
+def format_recent_memory(logs: List[Dict[str, Any]], max_chars_per_log: int = 900) -> str:
     if not logs:
         return "No previous cycles yet. This is Cycle #1 — establish the baseline plan and concrete first deliverables."
 
@@ -499,6 +499,21 @@ def find_ceo_agent(active_agents: List[Dict[str, Any]]) -> Dict[str, Any]:
         if a.get("is_core"):
             return a
     return active_agents[0]
+
+
+STRICT_OUTPUT_FORMAT_RULES = (
+    "STRICT 2-PART OUTPUT ORDER (MANDATORY — NEVER SKIP OR REORDER):\n"
+    "PART 1 (SABSE UPAR — FIRST 5-6 LINES ONLY):\n"
+    "### FOUNDER APPROVAL (HINDI MEIN)\n"
+    "Write in simple, everyday Hindi (or easy Hinglish):\n"
+    "- Maine is cycle me exact kya banaya: (1-2 crisp lines)\n"
+    "- Isse clients ya revenue (₹) par kya asar padega: (1 line)\n"
+    "- Kya isme koi kharcha ya risk hai: (1 line)\n"
+    "- Approval Question: (1 seedha YES/NO sawaal)\n\n"
+    "PART 2 (NEECHE):\n"
+    "### WORK & DELIVERABLE (PROFESSIONAL ENGLISH)\n"
+    "Write crisp, complete, action-ready English work + full working code (zero truncation, finish every code block/file cleanly, no unnecessary filler tables)."
+)
 
 
 # ==========================================
@@ -558,6 +573,7 @@ def run_cycle() -> None:
     focus_block = f"\nFounder Urgent Focus Note: {MANUAL_FOCUS}\n" if MANUAL_FOCUS else ""
     ceo_system = (
         f"{ceo_agent.get('system_prompt', 'You are the AI CEO of a high-growth autonomous startup.')}\n\n"
+        f"{STRICT_OUTPUT_FORMAT_RULES}\n\n"
         "OPERATING RULES:\n"
         "- Never repeat work already completed in previous cycles.\n"
         "- Double down on Founder APPROVED items and pivot away from Founder REJECTED items.\n"
@@ -565,7 +581,7 @@ def run_cycle() -> None:
         "- Make agents build directly on each other's outputs (CTO <-> Growth <-> CFO/COO).\n"
         f"- Total team size is currently {len(all_agents)}/{MAX_TOTAL_AGENTS}. "
         "ONLY spawn a new specialist agent if a major revenue/product skill gap exists AND total agents < 10.\n"
-        "- To spawn 1 specialist, append at the very end:\n"
+        "- If spawning 1 specialist, place this block at the very end of PART 2:\n"
         "<<<SPAWN_AGENT>>>\n"
         '{"name": "AI Specialist Name", "role": "Short Role", "system_prompt": "Clear instructions"}\n'
         "<<<END_SPAWN_AGENT>>>"
@@ -578,7 +594,7 @@ def run_cycle() -> None:
         f"{format_roster(all_agents)}\n\n"
         f"RECENT TEAM MEMORY (DO NOT REPEAT COMPLETED WORK):\n"
         f"{memory_text}\n\n"
-        "Deliver your Cycle Directive with:\n"
+        "Start immediately with '### FOUNDER APPROVAL (HINDI MEIN)' (5-6 lines), then write '### WORK & DELIVERABLE (PROFESSIONAL ENGLISH)' containing:\n"
         "1. Bottleneck Diagnosis (the #1 problem blocking revenue/scale right now)\n"
         "2. Specific Non-Repeating Task Assignments (one section per active agent)\n"
         "3. Cross-Agent Collaboration Rule (how CTO, Growth, CFO/COO must sync outputs this cycle)\n"
@@ -651,13 +667,14 @@ def run_cycle() -> None:
         sb.patch("agents", {"id": f"eq.{agent['id']}"}, {"status": "RUNNING"})
         agent_system = (
             f"{agent.get('system_prompt', 'You are a senior executive AI agent.')}\n\n"
+            f"{STRICT_OUTPUT_FORMAT_RULES}\n\n"
             "COLLABORATION & EXECUTION RULES:\n"
-            "- Execute your exact assignment from the AI CEO with concrete, ready-to-use output "
-            "(code specs, copy, pricing math, outreach templates, SOPs, or risk audits — no generic fluff).\n"
+            "- Execute your exact assignment from the AI CEO with concrete, complete, ready-to-use output "
+            "(complete working code, ready-to-send outreach scripts, pricing math, SOPs, or risk audits — no generic fluff or filler tables).\n"
             "- Never repeat work already logged in previous cycles.\n"
             "- Explicitly call out assumptions or dependencies for your peers (CTO, Growth, CFO/COO) "
             "so the team solves hard problems together.\n"
-            "- End with a short 'Peer Handoff & Next Cycle Blocker' section."
+            "- End PART 2 with a concise 'Peer Handoff & Next Cycle Blocker' section."
         )
         agent_user = (
             f"YOUR ROLE: {agent['name']} — {agent['role']}\n"
@@ -666,7 +683,7 @@ def run_cycle() -> None:
             f"ACTIVE PEERS ON THIS CALL:\n{format_roster(active_agents)}\n\n"
             f"AI CEO DIRECTIVE FOR CYCLE #{cycle_number}:\n{ceo_clean_output}\n\n"
             f"RECENT TEAM MEMORY:\n{memory_text}\n\n"
-            "Produce your concrete deliverable now."
+            "Start immediately with '### FOUNDER APPROVAL (HINDI MEIN)' (first 5-6 lines), then write '### WORK & DELIVERABLE (PROFESSIONAL ENGLISH)' with your complete, uncut deliverable now."
         )
         try:
             output, brain = call_brain_with_fallback(agent_system, agent_user)
@@ -724,20 +741,21 @@ def run_cycle() -> None:
     # ==========================================
     if len(peer_results) >= 2:
         peer_digest = "\n\n".join(
-            f"--- {r['agent']} ({r['role']}) ---\n{r['output'][:1100]}"
+            f"--- {r['agent']} ({r['role']}) ---\n{r['output'][:2400]}"
             for r in peer_results
         )
         synth_system = (
             "You are the AI CEO chairing the end-of-cycle executive boardroom with AI CTO, AI Growth, "
             "AI CFO/COO, and specialists. Synthesize their outputs into ONE unified Founder Action Plan, "
             "resolve any conflicts (e.g., budget vs. growth spend vs. engineering feasibility), "
-            "and list exact yes/no decisions the Founder should Approve or Reject."
+            "and list exact yes/no decisions the Founder should Approve or Reject.\n\n"
+            f"{STRICT_OUTPUT_FORMAT_RULES}"
         )
         synth_user = (
             f"CYCLE #{cycle_number} BOARDROOM SYNTHESIS\n"
             f"ACTIVE MISSION: {mission_title}\n\n"
             f"TEAM DELIVERABLES JUST COMPLETED:\n{peer_digest}\n\n"
-            "Write a crisp Boardroom Summary:\n"
+            "Start immediately with '### FOUNDER APPROVAL (HINDI MEIN)' (first 5-6 lines), then write '### WORK & DELIVERABLE (PROFESSIONAL ENGLISH)' with:\n"
             "1. Key Agreements & Resolved Conflicts Across Agents\n"
             "2. Ready-to-Execute Assets Produced This Cycle\n"
             "3. Founder Decisions Needed (Approve / Reject checklist)\n"
