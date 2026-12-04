@@ -263,7 +263,7 @@ def parse_spawn_requests(ceo_output: str) -> List[Dict[str, str]]:
 
 def strip_spawn_blocks(text: str) -> str:
     cleaned = re.sub(
-        r"<<<SPAWN_AGENT>>>.*?<<<END_SPAWN_AGENT>>>",
+        r"<<<SPAWN_AGENT>>>.*?(?:<<<END_SPAWN_AGENT>>>|<<<END_SPAWN>>>)",
         "",
         text,
         flags=re.DOTALL,
@@ -288,12 +288,9 @@ def format_recent_memory(logs: List[Dict[str, Any]], max_chars_per_log: int = 55
         if len(body) > max_chars_per_log:
             body = body[:max_chars_per_log] + "... [truncated]"
         sections.append(
-            f"[Cycle #{cycle} | {agent} | Founder Status: {approval}]
-{body}"
+            f"[Cycle #{cycle} | {agent} | Founder Status: {approval}]\n{body}"
         )
-    return "
-
-".join(sections)
+    return "\n\n".join(sections)
 
 
 def format_roster(agents: List[Dict[str, Any]]) -> str:
@@ -301,8 +298,7 @@ def format_roster(agents: List[Dict[str, Any]]) -> str:
     for a in agents:
         kind = "CORE" if a.get("is_core") else "SPECIALIST"
         lines.append(f"- {a['name']} ({a['role']}) [{kind} | {a.get('status', 'ACTIVE')}]")
-    return "
-".join(lines)
+    return "\n".join(lines)
 
 
 def find_ceo_agent(active_agents: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -337,9 +333,11 @@ def run_cycle() -> None:
     mission_title = mission["title"]
     log_info(f"Active Mission: {mission_title}")
 
-    # 2. Fetch all agents & determine active team
+    # 2. Fetch all agents & determine active team (any status except PAUSED)
     all_agents = sb.get("agents", {"order": "is_core.desc,created_at.asc"})
-    active_agents = [a for a in all_agents if str(a.get("status", "")).upper() == "ACTIVE"]
+    active_agents = [
+        a for a in all_agents if str(a.get("status", "IDLE")).upper() != "PAUSED"
+    ]
     if not active_agents:
         log_info("All agents are PAUSED. Skipping cycle cleanly.")
         return
@@ -367,63 +365,42 @@ def run_cycle() -> None:
     # ==========================================
     # PHASE 1: AI CEO STRATEGIC DIRECTIVE + SPAWN
     # ==========================================
-    focus_block = f"
-Founder Urgent Focus Note: {MANUAL_FOCUS}
-" if MANUAL_FOCUS else ""
+    focus_block = f"\nFounder Urgent Focus Note: {MANUAL_FOCUS}\n" if MANUAL_FOCUS else ""
     ceo_system = (
-        f"{ceo_agent.get('system_prompt', 'You are the AI CEO of a high-growth autonomous startup.')}
-
-"
-        "OPERATING RULES:
-"
-        "- Never repeat work already completed in previous cycles.
-"
-        "- Double down on Founder APPROVED items and pivot away from Founder REJECTED items.
-"
-        "- Break hard problems into crisp, concrete, verifiable deliverables for each active team member.
-"
-        "- Make agents build directly on each other's outputs (CTO <-> Growth <-> CFO/COO).
-"
+        f"{ceo_agent.get('system_prompt', 'You are the AI CEO of a high-growth autonomous startup.')}\n\n"
+        "OPERATING RULES:\n"
+        "- Never repeat work already completed in previous cycles.\n"
+        "- Double down on Founder APPROVED items and pivot away from Founder REJECTED items.\n"
+        "- Break hard problems into crisp, concrete, verifiable deliverables for each active team member.\n"
+        "- Make agents build directly on each other's outputs (CTO <-> Growth <-> CFO/COO).\n"
         f"- Total team size is currently {len(all_agents)}/{MAX_TOTAL_AGENTS}. "
-        "ONLY spawn a new specialist agent if a major revenue/product skill gap exists AND total agents < 10.
-"
-        "- To spawn 1 specialist, append at the very end:
-"
-        "<<<SPAWN_AGENT>>>
-"
-        '{"name": "AI Specialist Name", "role": "Short Role", "system_prompt": "Clear instructions"}
-'
+        "ONLY spawn a new specialist agent if a major revenue/product skill gap exists AND total agents < 10.\n"
+        "- To spawn 1 specialist, append at the very end:\n"
+        "<<<SPAWN_AGENT>>>\n"
+        '{"name": "AI Specialist Name", "role": "Short Role", "system_prompt": "Clear instructions"}\n'
         "<<<END_SPAWN_AGENT>>>"
     )
     ceo_user = (
-        f"CYCLE NUMBER: #{cycle_number}
-"
-        f"ACTIVE MISSION: {mission_title}
-"
-        f"{focus_block}
-"
-        f"CURRENT TEAM ROSTER ({len(all_agents)}/{MAX_TOTAL_AGENTS}):
-"
-        f"{format_roster(all_agents)}
-
-"
-        f"RECENT TEAM MEMORY (DO NOT REPEAT COMPLETED WORK):
-"
-        f"{memory_text}
-
-"
-        "Deliver your Cycle Directive with:
-"
-        "1. Bottleneck Diagnosis (the #1 problem blocking revenue/scale right now)
-"
-        "2. Specific Non-Repeating Task Assignments (one section per active agent)
-"
-        "3. Cross-Agent Collaboration Rule (how CTO, Growth, CFO/COO must sync outputs this cycle)
-"
+        f"CYCLE NUMBER: #{cycle_number}\n"
+        f"ACTIVE MISSION: {mission_title}\n"
+        f"{focus_block}\n"
+        f"CURRENT TEAM ROSTER ({len(all_agents)}/{MAX_TOTAL_AGENTS}):\n"
+        f"{format_roster(all_agents)}\n\n"
+        f"RECENT TEAM MEMORY (DO NOT REPEAT COMPLETED WORK):\n"
+        f"{memory_text}\n\n"
+        "Deliver your Cycle Directive with:\n"
+        "1. Bottleneck Diagnosis (the #1 problem blocking revenue/scale right now)\n"
+        "2. Specific Non-Repeating Task Assignments (one section per active agent)\n"
+        "3. Cross-Agent Collaboration Rule (how CTO, Growth, CFO/COO must sync outputs this cycle)\n"
         "4. Success Metric for this cycle"
     )
 
-    ceo_raw_output, ceo_brain = call_brain_with_fallback(ceo_system, ceo_user)
+    sb.patch("agents", {"id": f"eq.{ceo_agent['id']}"}, {"status": "RUNNING"})
+    try:
+        ceo_raw_output, ceo_brain = call_brain_with_fallback(ceo_system, ceo_user)
+    except Exception:
+        sb.patch("agents", {"id": f"eq.{ceo_agent['id']}"}, {"status": "IDLE"})
+        raise
     log_info(f"{ceo_agent['name']} finished via {ceo_brain}")
 
     # Handle safe specialist agent spawning (cap = 10 total agents)
@@ -445,7 +422,7 @@ Founder Urgent Focus Note: {MANUAL_FOCUS}
                 "role": candidate["role"],
                 "system_prompt": candidate["system_prompt"],
                 "is_core": False,
-                "status": "ACTIVE",
+                "status": "IDLE",
                 "last_run": None,
             },
         )
@@ -458,9 +435,7 @@ Founder Urgent Focus Note: {MANUAL_FOCUS}
 
     ceo_clean_output = strip_spawn_blocks(ceo_raw_output)
     if newly_spawned_names:
-        ceo_clean_output += f"
-
-[Auto-Spawned Specialist(s): {', '.join(newly_spawned_names)}]"
+        ceo_clean_output += f"\n\n[Auto-Spawned Specialist(s): {', '.join(newly_spawned_names)}]"
 
     sb.post(
         "agent_logs",
@@ -473,51 +448,41 @@ Founder Urgent Focus Note: {MANUAL_FOCUS}
             "approval_status": "PENDING",
         },
     )
-    sb.patch("agents", {"id": f"eq.{ceo_agent['id']}"}, {"last_run": utc_now_iso()})
+    sb.patch(
+        "agents",
+        {"id": f"eq.{ceo_agent['id']}"},
+        {"status": "DONE", "last_run": utc_now_iso()},
+    )
 
     # ==========================================
     # PHASE 2: PARALLEL TEAM EXECUTION
     # ==========================================
     def execute_specialist(agent: Dict[str, Any]) -> Dict[str, Any]:
+        sb.patch("agents", {"id": f"eq.{agent['id']}"}, {"status": "RUNNING"})
         agent_system = (
-            f"{agent.get('system_prompt', 'You are a senior executive AI agent.')}
-
-"
-            "COLLABORATION & EXECUTION RULES:
-"
+            f"{agent.get('system_prompt', 'You are a senior executive AI agent.')}\n\n"
+            "COLLABORATION & EXECUTION RULES:\n"
             "- Execute your exact assignment from the AI CEO with concrete, ready-to-use output "
-            "(code specs, copy, pricing math, outreach templates, SOPs, or risk audits — no generic fluff).
-"
-            "- Never repeat work already logged in previous cycles.
-"
+            "(code specs, copy, pricing math, outreach templates, SOPs, or risk audits — no generic fluff).\n"
+            "- Never repeat work already logged in previous cycles.\n"
             "- Explicitly call out assumptions or dependencies for your peers (CTO, Growth, CFO/COO) "
-            "so the team solves hard problems together.
-"
+            "so the team solves hard problems together.\n"
             "- End with a short 'Peer Handoff & Next Cycle Blocker' section."
         )
         agent_user = (
-            f"YOUR ROLE: {agent['name']} — {agent['role']}
-"
-            f"CYCLE NUMBER: #{cycle_number}
-"
-            f"ACTIVE MISSION: {mission_title}
-
-"
-            f"ACTIVE PEERS ON THIS CALL:
-{format_roster(active_agents)}
-
-"
-            f"AI CEO DIRECTIVE FOR CYCLE #{cycle_number}:
-{ceo_clean_output}
-
-"
-            f"RECENT TEAM MEMORY:
-{memory_text}
-
-"
+            f"YOUR ROLE: {agent['name']} — {agent['role']}\n"
+            f"CYCLE NUMBER: #{cycle_number}\n"
+            f"ACTIVE MISSION: {mission_title}\n\n"
+            f"ACTIVE PEERS ON THIS CALL:\n{format_roster(active_agents)}\n\n"
+            f"AI CEO DIRECTIVE FOR CYCLE #{cycle_number}:\n{ceo_clean_output}\n\n"
+            f"RECENT TEAM MEMORY:\n{memory_text}\n\n"
             "Produce your concrete deliverable now."
         )
-        output, brain = call_brain_with_fallback(agent_system, agent_user)
+        try:
+            output, brain = call_brain_with_fallback(agent_system, agent_user)
+        except Exception:
+            sb.patch("agents", {"id": f"eq.{agent['id']}"}, {"status": "IDLE"})
+            raise
         sb.post(
             "agent_logs",
             {
@@ -529,7 +494,11 @@ Founder Urgent Focus Note: {MANUAL_FOCUS}
                 "approval_status": "PENDING",
             },
         )
-        sb.patch("agents", {"id": f"eq.{agent['id']}"}, {"last_run": utc_now_iso()})
+        sb.patch(
+            "agents",
+            {"id": f"eq.{agent['id']}"},
+            {"status": "DONE", "last_run": utc_now_iso()},
+        )
         return {"agent": agent["name"], "role": agent["role"], "brain": brain, "output": output}
 
     peer_results: List[Dict[str, Any]] = []
@@ -564,11 +533,8 @@ Founder Urgent Focus Note: {MANUAL_FOCUS}
     # PHASE 3: BOARDROOM CROSS-CHECK SYNTHESIS
     # ==========================================
     if len(peer_results) >= 2:
-        peer_digest = "
-
-".join(
-            f"--- {r['agent']} ({r['role']}) ---
-{r['output'][:1100]}"
+        peer_digest = "\n\n".join(
+            f"--- {r['agent']} ({r['role']}) ---\n{r['output'][:1100]}"
             for r in peer_results
         )
         synth_system = (
@@ -578,23 +544,13 @@ Founder Urgent Focus Note: {MANUAL_FOCUS}
             "and list exact yes/no decisions the Founder should Approve or Reject."
         )
         synth_user = (
-            f"CYCLE #{cycle_number} BOARDROOM SYNTHESIS
-"
-            f"ACTIVE MISSION: {mission_title}
-
-"
-            f"TEAM DELIVERABLES JUST COMPLETED:
-{peer_digest}
-
-"
-            "Write a crisp Boardroom Summary:
-"
-            "1. Key Agreements & Resolved Conflicts Across Agents
-"
-            "2. Ready-to-Execute Assets Produced This Cycle
-"
-            "3. Founder Decisions Needed (Approve / Reject checklist)
-"
+            f"CYCLE #{cycle_number} BOARDROOM SYNTHESIS\n"
+            f"ACTIVE MISSION: {mission_title}\n\n"
+            f"TEAM DELIVERABLES JUST COMPLETED:\n{peer_digest}\n\n"
+            "Write a crisp Boardroom Summary:\n"
+            "1. Key Agreements & Resolved Conflicts Across Agents\n"
+            "2. Ready-to-Execute Assets Produced This Cycle\n"
+            "3. Founder Decisions Needed (Approve / Reject checklist)\n"
             "4. Exact Next-Cycle Priority (zero repetition)"
         )
         try:
